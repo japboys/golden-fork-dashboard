@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Golden Fork Bistro – Report Results</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<!-- ── Header ──────────────────────────────────────────── -->
+<header>
+  <div class="brand">
+    <h1>Golden Fork Bistro</h1>
+    <p>Restaurant Financial Management &amp; Payroll Dashboard &nbsp;|&nbsp; MIS 380 Team Project</p>
+  </div>
+  <nav>
+    <a href="/">&#8592; Back to Overview</a>
+  </nav>
+</header>
+
+<!-- ── Main ────────────────────────────────────────────── -->
+<main>
+
+  <!-- Report title -->
+  <div class="result-header">
+    <h2>{{ report_name }}</h2>
+    <p>{{ rows | length }} row(s) returned from the database.</p>
+  </div>
+
+  <!-- Chart for this report -->
+  <div class="chart-card full">
+    <h3 id="chartTitle"></h3>
+    <div class="chart-container">
+      <canvas id="reportChart"></canvas>
+    </div>
+  </div>
+
+  <!-- ── Profit KPI highlight (Report 9 only) ────────────────
+       profit_data is passed from app.py only for the profit summary report.
+       For all other reports this block is hidden.                          -->
+  {% if profit_data %}
+  <div class="profit-summary">
+    <div class="profit-kpi-row">
+      <div class="profit-kpi">
+        <div class="profit-kpi-label">Total Revenue</div>
+        <div class="profit-kpi-value revenue">${{ "{:,.2f}".format(profit_data.revenue) }}</div>
+      </div>
+      <div class="profit-kpi-operator">−</div>
+      <div class="profit-kpi">
+        <div class="profit-kpi-label">Vendor Cost</div>
+        <div class="profit-kpi-value cost">${{ "{:,.2f}".format(profit_data.cost) }}</div>
+      </div>
+      <div class="profit-kpi-operator">−</div>
+      <div class="profit-kpi">
+        <div class="profit-kpi-label">Payroll</div>
+        <div class="profit-kpi-value payroll">${{ "{:,.2f}".format(profit_data.payroll) }}</div>
+      </div>
+      <div class="profit-kpi-operator">=</div>
+      <div class="profit-kpi highlight">
+        <div class="profit-kpi-label">Estimated Profit</div>
+        <div class="profit-kpi-value {{ 'positive' if profit_data.profit >= 0 else 'negative' }}">
+          ${{ "{:,.2f}".format(profit_data.profit) }}
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Results table -->
+  <div class="card">
+    <h2>Query Results</h2>
+    <div class="table-wrapper">
+      <table>
+        <!-- Column headers from cursor.description -->
+        <thead>
+          <tr>
+            {% for col in columns %}
+              <th>{{ col }}</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <!-- Data rows from fetchall() -->
+        <tbody>
+          {% for row in rows %}
+            <!-- Highlight the Estimated Profit row in Report 9 -->
+            <tr {% if row[0] == 'Estimated Profit' %}class="profit-row"{% endif %}>
+              {% for cell in row %}
+                <td>{{ cell }}</td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="row-count">{{ rows | length }} row(s) returned.</p>
+
+    <!-- Back button -->
+    <a href="/" class="btn btn-secondary">&#8592; Back to Dashboard</a>
+  </div>
+
+</main>
+
+<footer>
+  Golden Fork Bistro &copy; 2024 &nbsp;|&nbsp; MIS 380 Database Project &nbsp;|&nbsp; SQLite + Flask
+</footer>
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+<script>
+  // Chart data passed from app.py
+  const cd = {{ chart_data | safe }};
+
+  // Set chart title
+  document.getElementById('chartTitle').textContent = cd.title;
+
+  Chart.defaults.font.family = "'Segoe UI', Arial, sans-serif";
+  Chart.defaults.color = '#666';
+
+  // Color palette used for pie, doughnut, and multi-color bars
+  const palette      = ['#4caf7d','#e57373','#5b8dd9','#c9a84c','#ab7cd4','#f0a500','#00bcd4'];
+  const paletteFaded = palette.map(c => c + 'cc');
+
+  // Determine bar/slice colors based on chart type and color setting
+  let bgColors, borderColors;
+
+  if (cd.type === 'pie' || cd.type === 'doughnut') {
+    // Pie / doughnut: always multi-color
+    bgColors     = palette.slice(0, cd.labels.length);
+    borderColors = '#fff';
+  } else if (!cd.color) {
+    // Bar chart with no single color specified → use palette (e.g. Report 9)
+    bgColors     = paletteFaded.slice(0, cd.labels.length);
+    borderColors = palette.slice(0, cd.labels.length);
+  } else {
+    // Bar chart with a specific color (all other bar reports)
+    bgColors     = cd.labels.map(() => cd.color + 'bf');
+    borderColors = cd.color;
+  }
+
+  const dataset = {
+    label: cd.title,
+    data:  cd.values,
+    backgroundColor: bgColors,
+    borderColor:     borderColors,
+    borderWidth:     (cd.type === 'bar') ? 1 : 2,
+    borderRadius:    (cd.type === 'bar') ? 4 : 0,
+  };
+
+  // Use horizontal bars when there are many labels (avoids overlap)
+  const isHorizontal = (cd.type === 'bar' && cd.labels.length > 6);
+
+  new Chart(document.getElementById('reportChart'), {
+    type: cd.type,
+    data: { labels: cd.labels, datasets: [dataset] },
+    options: {
+      indexAxis: isHorizontal ? 'y' : 'x',
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          display: (cd.type === 'pie' || cd.type === 'doughnut'),
+          position: 'bottom',
+          labels: { padding: 16, font: { size: 11 } }
+        },
+        tooltip: {
+          callbacks: {
+            label: function(ctx) {
+              const val = ctx.parsed.y ?? ctx.parsed;
+              if (typeof val === 'number' && val > 100) {
+                return ' $' + val.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+              }
+              return ' ' + val;
+            }
+          }
+        }
+      },
+      scales: (cd.type === 'pie' || cd.type === 'doughnut') ? {} : {
+        x: {
+          beginAtZero: true,
+          grid: isHorizontal ? { color: '#f0f2f5' } : { display: false },
+          ticks: { font: { size: 10 }, maxRotation: isHorizontal ? 0 : 30 }
+        },
+        y: {
+          beginAtZero: true,
+          grid: isHorizontal ? { display: false } : { color: '#f0f2f5' },
+          ticks: { font: { size: 10 } }
+        }
+      },
+      cutout: cd.type === 'doughnut' ? '55%' : undefined,
+    }
+  });
+</script>
+
+</body>
+</html>
